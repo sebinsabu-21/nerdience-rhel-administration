@@ -4,10 +4,9 @@ After=network-online.target
 Wants=network-online.target
 
 [Container]
-Image=docker.io/library/nginx:alpine
+Image=ghcr.io/sebinsabu-21/nerdience-app:latest
 ContainerName=nerdience-app
 PublishPort=18081:80
-Volume=/home/student/nerdience-rhel-evaluation/app:/usr/share/nginx/html:ro,Z
 
 [Service]
 Restart=always
