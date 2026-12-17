@@ -1,0 +1,20 @@
+---
+- name: Configure SELinux and Firewalld
+  hosts: localhost
+  connection: local
+  become: true
+
+  tasks:
+    - name: Allow HTTP port in SELinux
+      community.general.seport:
+        ports: "18080"
+        proto: tcp
+        setype: http_port_t
+        state: present
+
+    - name: Allow application port in Firewalld
+      ansible.posix.firewalld:
+        port: 18080/tcp
+        permanent: true
+        immediate: true
+        state: enabled

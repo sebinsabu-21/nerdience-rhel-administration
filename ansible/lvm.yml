@@ -1,0 +1,122 @@
+
+---
+- name: Configure LVM storage for Nerdience evaluation
+  hosts: localhost
+  connection: local
+  become: true
+
+  vars:
+    vg_name: vg_nerdience
+
+    lvm_disks:
+      - /dev/sdb
+      - /dev/sdc
+      - /dev/sdd
+
+    logical_volumes:
+      - name: lv_data
+        size: 10g
+        mount: /data
+
+      - name: lv_app
+        size: 5g
+        mount: /srv/app
+
+      - name: lv_logs
+        size: 5g
+        mount: /var/log/app
+
+      - name: lv_monitoring
+        size: 12g
+        mount: /opt/monitoring
+
+  tasks:
+
+    - name: Verify target disks exist
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: disk_status
+      loop: "{{ lvm_disks }}"
+
+    - name: Stop if any target disk is missing
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.isblk
+        fail_msg: "Target disk missing or invalid"
+      loop: "{{ disk_status.results }}"
+
+    - name: Verify target disks have no existing signatures
+      ansible.builtin.command:
+        cmd: "wipefs -n {{ item }}"
+      register: disk_signatures
+      changed_when: false
+      loop: "{{ lvm_disks }}"
+
+    - name: Stop if existing filesystem signatures are detected
+      ansible.builtin.assert:
+        that:
+          - item.stdout | trim == ""
+        fail_msg: "Existing signature found. Disk will not be modified."
+      loop: "{{ disk_signatures.results }}"
+
+    - name: Verify target disks are not mounted
+      ansible.builtin.command:
+        cmd: "lsblk -nrpo MOUNTPOINT {{ item }}"
+      register: disk_mounts
+      changed_when: false
+      loop: "{{ lvm_disks }}"
+
+    - name: Stop if target disks contain mounted filesystems
+      ansible.builtin.assert:
+        that:
+          - item.stdout | trim == ""
+        fail_msg: "Target disk has a mounted filesystem."
+      loop: "{{ disk_mounts.results }}"
+
+    - name: Create Volume Group and Physical Volumes
+      community.general.lvg:
+        vg: "{{ vg_name }}"
+        pvs: "{{ lvm_disks }}"
+        state: present
+
+    - name: Create Logical Volumes
+      community.general.lvol:
+        vg: "{{ vg_name }}"
+        lv: "{{ item.name }}"
+        size: "{{ item.size }}"
+        state: present
+      loop: "{{ logical_volumes }}"
+
+    - name: Create XFS filesystems
+      community.general.filesystem:
+        fstype: xfs
+        dev: "/dev/{{ vg_name }}/{{ item.name }}"
+      loop: "{{ logical_volumes }}"
+
+    - name: Create mount directories
+      ansible.builtin.file:
+        path: "{{ item.mount }}"
+        state: directory
+        mode: "0755"
+      loop: "{{ logical_volumes }}"
+
+    - name: Mount filesystems and configure persistent mounts
+      ansible.posix.mount:
+        path: "{{ item.mount }}"
+        src: "/dev/{{ vg_name }}/{{ item.name }}"
+        fstype: xfs
+        opts: defaults
+        state: mounted
+      loop: "{{ logical_volumes }}"
+
+    - name: Display LVM configuration
+      ansible.builtin.command:
+        cmd: lvs
+      register: lvm_result
+      changed_when: false
+
+    - name: Display results
+      ansible.builtin.debug:
+        var: lvm_result.stdout_lines
+

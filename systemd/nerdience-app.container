@@ -1,0 +1,17 @@
+[Unit]
+Description=Nerdience Application Container
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=docker.io/library/nginx:alpine
+ContainerName=nerdience-app
+PublishPort=18081:80
+Volume=/home/student/nerdience-rhel-evaluation/app:/usr/share/nginx/html:ro,Z
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target
